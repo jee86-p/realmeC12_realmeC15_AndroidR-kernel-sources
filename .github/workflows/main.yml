@@ -1,0 +1,87 @@
+name: Build Enfield Kernel (RMX2185)
+
+on:
+  workflow_dispatch: # Menjalankan build secara manual lewat tombol di tab Actions
+  push:
+    branches:
+      - main # Ganti ke 'master' atau branch utama repo kamu jika ingin auto-build saat push
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04 # Ubuntu 22.04 memakai GCC 11/12 sehingga aman dari error GCC 15
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Free Up Disk Space (Penting untuk GitHub Runner)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git \
+            libssl-dev libelf-dev libncurses-dev python3 unzip zip lz4 pahole
+
+      - name: Clone Toolchains & AnyKernel3
+        run: |
+          mkdir -p toolchains
+          git clone --depth=1 https://github.com toolchains/clang
+          git clone --depth=1 https://googlesource.com -b android-11.0.0_r48 toolchains/gcc64
+          git clone --depth=1 https://googlesource.com -b android-11.0.0_r48 toolchains/gcc32
+          # Ganti URL di bawah jika kamu sudah punya repo AnyKernel3 khusus Realme C12
+          git clone --depth=1 https://github.com anykernel3
+
+      - name: Compile Kernel
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER="github-actions"
+          export KBUILD_BUILD_HOST="enfield"
+          export PATH="$PWD/toolchains/clang/bin:$PWD/toolchains/gcc64/bin:$PWD/toolchains/gcc32/bin:$PATH"
+
+          # GANTI 'enfield_defconfig' sesuai nama file di arch/arm64/configs/
+          DEFCONFIG="enfield_defconfig"
+
+          make O=out ARCH=arm64 "$DEFCONFIG"
+          make -j$(nproc --all) O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            LLVM_IAS=0
+
+      - name: Pack AnyKernel3 Zip
+        run: |
+          IMAGE_PATH="out/arch/arm64/boot/Image.gz-dtb"
+          if [ ! -f "$IMAGE_PATH" ]; then
+            echo "Build gagal! Image.gz-dtb tidak ditemukan."
+            exit 1
+          fi
+
+          # Konfigurasi dasar AnyKernel3 untuk Realme C12 (RMX2185)
+          sed -i 's/device.name1=.*/device.name1=RMX2185/' anykernel3/anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=RMX2189/' anykernel3/anykernel.sh
+          sed -i 's|block=.*|block=/dev/block/platform/bootdevice/by-name/boot;|' anykernel3/anykernel.sh
+
+          cp "$IMAGE_PATH" anykernel3/
+          cd anykernel3
+          ZIP_NAME="Enfield-Kernel-RMX2185-$(date +%Y%m%d-%H%M).zip"
+          zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Enfield-Kernel-RMX2185
+          path: Enfield-Kernel-*.zip
