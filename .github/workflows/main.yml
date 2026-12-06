@@ -30,10 +30,14 @@ jobs:
       - name: Clone Toolchains & AnyKernel3
         run: |
           mkdir -p toolchains
+          # Menggunakan Proton Clang yang stabil untuk kompilasi kernel Android lama/Mediatek
           git clone --depth=1 https://github.com toolchains/clang
+          
+          # Menggunakan prebuilts resmi Google Android Open Source Project (AOSP) untuk GCC
           git clone --depth=1 https://googlesource.com -b android-11.0.0_r48 toolchains/gcc64
           git clone --depth=1 https://googlesource.com -b android-11.0.0_r48 toolchains/gcc32
-          # Ganti URL di bawah jika kamu sudah punya repo AnyKernel3 khusus Realme C12
+          
+          # Menggunakan repositori AnyKernel3 resmi dari osm0sis
           git clone --depth=1 https://github.com anykernel3
 
       - name: Compile Kernel
